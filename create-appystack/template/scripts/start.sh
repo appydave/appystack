@@ -10,6 +10,24 @@ env_val()        { grep "^$1=" "$ENV_FILE" 2>/dev/null | cut -d= -f2- | tr -d '"
 port_of_url()    { echo "$1" | grep -oE '[0-9]+$'; }
 pid_on_port()    { lsof -ti ":$1" 2>/dev/null || true; }
 proc_on_port()   { lsof -i ":$1" 2>/dev/null | grep LISTEN | awk '{print $1" (pid "$2")"}' | head -1; }
+open_page() {
+  # Skip on a build Mac: this host's entry in ~/.config/appydave/machines.json has
+  # "no_show": true (matches my-app). Missing/unreadable file → open as usual.
+  if python3 -c 'import json,os,socket,sys
+h=socket.gethostname().split(".")[0].lower()
+d=json.load(open(os.path.expanduser("~/.config/appydave/machines.json")))
+def walk(o):
+    if isinstance(o,dict):
+        if str(o.get("tailscale_name","")).lower()==h: yield o
+        for v in o.values(): yield from walk(v)
+    elif isinstance(o,list):
+        for v in o: yield from walk(v)
+sys.exit(0 if any(m.get("no_show") for m in walk(d)) else 1)' 2>/dev/null; then
+    echo "Not opening a browser on $(hostname -s) (build Mac, no_show): $1"
+  else
+    open "$1"
+  fi
+}
 
 # ── Validate .env ────────────────────────────────────────────────────────────
 
@@ -69,7 +87,7 @@ if [[ -n "$SERVER_PID" ]]; then
       sleep 0.5
       ;;
     2)
-      open "http://localhost:${CLIENT_PORT}"
+      open_page "http://localhost:${CLIENT_PORT}"
       exit 0
       ;;
     *)
@@ -117,7 +135,7 @@ if [[ -e .overmind.sock ]]; then
     echo "  overmind stop             — stop all processes"
     echo ""
     echo "Opening browser..."
-    open "http://localhost:${CLIENT_PORT}"
+    open_page "http://localhost:${CLIENT_PORT}"
     exit 0
   fi
   # Sock present but nothing running → dead/stale session. Shut the daemon down
@@ -141,7 +159,7 @@ echo ""
   for _ in {1..15}; do
     sleep 1
     if curl -sf "http://localhost:${SERVER_PORT}/health" > /dev/null 2>&1; then
-      open "http://localhost:${CLIENT_PORT}"
+      open_page "http://localhost:${CLIENT_PORT}"
       break
     fi
   done
